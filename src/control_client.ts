@@ -9,6 +9,19 @@ export interface ControlPayload {
   config: ConfigView;
   configSchema: Record<string, unknown>;
   bridge?: Record<string, unknown>;
+  /**
+   * True when Control answered Cache-Control: no-store (or no-cache). The config cache then keeps nothing:
+   * Control sends it for a persistent agent's connector token, whose rights it checks live on every call.
+   */
+  noStore?: boolean;
+}
+
+/** Reports whether a Cache-Control header forbids keeping the answer. */
+export function controlNoStore(cacheControl: string | null): boolean {
+  return (cacheControl ?? "").split(",").some((d) => {
+    const directive = d.trim().toLowerCase();
+    return directive === "no-store" || directive === "no-cache";
+  });
 }
 
 export async function fetchControlPayload(
@@ -67,7 +80,11 @@ export async function fetchControlPayload(
     throw new ControlError(502, `${String(errControlConfig)}: invalid response`, 0);
   }
 
-  const out: ControlPayload = { config: {}, configSchema: {} };
+  const out: ControlPayload = {
+    config: {},
+    configSchema: {},
+    noStore: controlNoStore(res.headers.get("Cache-Control")),
+  };
   const c = data.config;
   if (c && typeof c === "object" && !Array.isArray(c)) out.config = c as ConfigView;
   const cs = data.config_schema;

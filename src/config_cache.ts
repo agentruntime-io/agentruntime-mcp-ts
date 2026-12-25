@@ -42,9 +42,14 @@ export async function fetchControlConfigCached(
       try {
         const again = cacheGet(key);
         if (again) return again;
-        const cfg = await fetchControlConfigWithRetry(token, configSchema, runtimeContext);
-        putConfigCacheEntry(key, cfg);
-        return cloneConfigView(cfg);
+        const { config, noStore } = await fetchControlConfigWithRetryPolicy(token, configSchema, runtimeContext);
+        if (noStore) {
+          // Control said not to keep it (a persistent agent's token): drop any older entry and keep nothing.
+          cache.delete(key);
+        } else {
+          putConfigCacheEntry(key, config);
+        }
+        return cloneConfigView(config);
       } finally {
         inflight.delete(key);
       }
@@ -59,13 +64,22 @@ export async function fetchControlConfigWithRetry(
   configSchema: Record<string, unknown>,
   runtimeContext: Record<string, unknown>
 ): Promise<ConfigView> {
+  return (await fetchControlConfigWithRetryPolicy(token, configSchema, runtimeContext)).config;
+}
+
+/** fetchControlConfigWithRetry that also reports Control's no-store answer. */
+async function fetchControlConfigWithRetryPolicy(
+  token: string,
+  configSchema: Record<string, unknown>,
+  runtimeContext: Record<string, unknown>
+): Promise<{ config: ConfigView; noStore: boolean }> {
   const deadline = Date.now() + configRetryBudgetMs();
   let attempt = 0;
 
   for (;;) {
     try {
       const p = await fetchControlPayload(token, configSchema, runtimeContext);
-      return p.config ?? {};
+      return { config: p.config ?? {}, noStore: p.noStore === true };
     } catch (err) {
       if (!(err instanceof ControlError) || err.status !== 429) {
         throw err;
