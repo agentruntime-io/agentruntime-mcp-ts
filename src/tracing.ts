@@ -28,7 +28,7 @@ export async function initTracing(cfg?: TracingConfigSlice): Promise<void> {
     const { NodeTracerProvider } = await import("@opentelemetry/sdk-trace-node");
     const { BatchSpanProcessor } = await import("@opentelemetry/sdk-trace-base");
     const { OTLPTraceExporter } = await import("@opentelemetry/exporter-trace-otlp-http");
-    const { Resource } = await import("@opentelemetry/resources");
+    const { resourceFromAttributes } = await import("@opentelemetry/resources");
     const { ATTR_SERVICE_NAME } = await import("@opentelemetry/semantic-conventions");
 
     const endpointRaw = process.env.OTEL_EXPORTER_OTLP_ENDPOINT?.trim() ?? "http://127.0.0.1:4318";
@@ -39,9 +39,11 @@ export async function initTracing(cfg?: TracingConfigSlice): Promise<void> {
       url: `${endpoint}/v1/traces`,
     });
 
-    const resource = new Resource({ [ATTR_SERVICE_NAME]: serviceName });
-    const provider = new NodeTracerProvider({ resource });
-    provider.addSpanProcessor(new BatchSpanProcessor(exporter));
+    const resource = resourceFromAttributes({ [ATTR_SERVICE_NAME]: serviceName });
+    const provider = new NodeTracerProvider({
+      resource,
+      spanProcessors: [new BatchSpanProcessor(exporter)],
+    });
     provider.register();
     tracerInitialized = true;
     logger.debug("OpenTelemetry tracing initialized");
